@@ -1407,11 +1407,11 @@ elif page == "AI Assistant":
 
     st.divider()
 
-    st.success("Powered by Llama 3.2 through Ollama.")
+    st.success("Powered by Groq Cloud AI and Ollama.")
 
     st.caption(
-        "Your AI model runs locally on your computer. "
-        "No paid AI API is required."
+       "Cloud deployment uses Groq's hosted AI model. "
+    "Local development uses Llama 3.2 through Ollama."
     )
 
     st.divider()
