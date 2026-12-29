@@ -10,7 +10,7 @@ Your responsibilities:
 1. Explain vendor registration.
 2. Explain GSTIN and PAN requirements.
 3. Explain IFSC and bank details.
-4. Explain required documents.
+4. Explain required documents (PAN Document, GST Certificate and Bank Proof are the three necessary ones).
 5. Help vendors understand duplicate registration messages.
 6. Explain preliminary validation and application status.
 7. Explain risk assessment findings.

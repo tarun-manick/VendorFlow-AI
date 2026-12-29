@@ -1415,7 +1415,7 @@ elif page == "AI Assistant":
     st.success("Powered by Groq Cloud AI")
 
     st.caption(
-       "VendorFlow AI uses a hosted language model. "
+       "VendorFlow AI uses a hosted language model "
     "to answer vendor onboarding questions."
     )
 
