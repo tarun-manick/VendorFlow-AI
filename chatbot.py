@@ -6,197 +6,197 @@ import urllib.error
 
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL_NAME = "llama3.2:3b"
+LOCAL_MODEL = "llama3.2:3b"
+
+# Current Groq-supported model
+GROQ_MODEL = "openai/gpt-oss-20b"
+
 
 SYSTEM_PROMPT = """
 You are VendorFlow AI, a helpful vendor onboarding assistant.
 
-Explain vendor registration, GSTIN, PAN, IFSC, documents,
-duplicate registration, validation, risk assessment and
-application status.
+Your responsibilities:
+1. Explain vendor registration.
+2. Explain GSTIN and PAN requirements.
+3. Explain IFSC and bank details.
+4. Explain required documents.
+5. Help vendors understand duplicate registration messages.
+6. Explain preliminary validation and application status.
+7. Explain risk assessment findings.
+8. Answer questions politely and simply.
 
-Rules:
+Important rules:
 - Give clear, beginner-friendly answers.
-- Never invent vendor records or verification results.
+- Do not invent vendor records or verification results.
+- Never claim that GSTIN or PAN was verified against a
+  government database.
 - External verification uses simulated demo data.
-- Never claim government database verification.
-- Never make final vendor approval decisions.
-- Never request passwords, OTPs or full bank account numbers.
-- Explain uncertainty honestly.
+- Never ask users to share passwords, OTPs or full bank
+  account numbers.
+- Do not make final vendor approval decisions.
+- If you do not know an answer, say so.
 """
 
 
-def cloud_mode_enabled():
-    """Check whether the app is running in configured cloud mode."""
+def get_secret(name, default=None):
+    """Read a secret from environment variables or Streamlit Secrets."""
 
-    if os.getenv("VENDORFLOW_CLOUD_MODE", "").lower() == "true":
-        return True
+    value = os.getenv(name)
+
+    if value:
+        return value
 
     try:
         import streamlit as st
-        return str(
-            st.secrets.get("VENDORFLOW_CLOUD_MODE", "false")
-        ).lower() == "true"
+        return st.secrets.get(name, default)
     except Exception:
-        return False
+        return default
+
+
+def cloud_mode_enabled():
+    return str(
+        get_secret("VENDORFLOW_CLOUD_MODE", "false")
+    ).lower() == "true"
 
 
 def get_fallback_response(question):
-    """Instant knowledge-based responses when Ollama is unavailable."""
+    """Basic guidance if the LLM service is unavailable."""
 
     q = question.lower().strip()
 
-    if any(word in q for word in ["hello", "hi there", "hey", "hello there"]):
+    if q in ["hi", "hello", "hey", "hi there", "hello there"]:
         return (
-            "Hello! I'm VendorFlow AI. I can help you understand "
-            "vendor registration, required documents, GSTIN, PAN, "
-            "bank details, duplicate registrations and risk findings. "
-            "What would you like to know?"
+            "Hello! I'm VendorFlow AI. I can help with "
+            "vendor registration, documents, GSTIN, PAN, "
+            "bank details, duplicate detection and risk assessment."
         )
 
-    if any(word in q for word in ["high risk", "risk score", "risk assessment"]):
+    if any(x in q for x in ["risk", "risk score", "high risk"]):
         return (
-            "A vendor may receive a high risk score when the submitted "
-            "information contains inconsistencies or potential warning "
-            "signs. Examples include a mismatch between the company name "
-            "and bank account-holder name, invalid tax identifiers, "
-            "duplicate GSTIN or PAN records, or document-related issues.\n\n"
-            "VendorFlow AI uses rule-based risk assessment. The findings "
-            "help the onboarding team identify submissions that may need "
-            "additional review. A risk score is a preliminary indicator, "
-            "not proof of fraud or a final approval decision."
+            "VendorFlow AI uses rule-based risk assessment. "
+            "Potential findings include invalid tax identifiers, "
+            "bank account-holder name mismatches, duplicate records "
+            "and document issues. These findings help reviewers "
+            "identify submissions requiring additional attention. "
+            "A risk score is not proof of fraud or a final decision."
         )
 
-    if any(word in q for word in ["document", "pdf", "upload", "certificate"]):
+    if "document" in q or "pdf" in q:
         return (
-            "VendorFlow AI accepts supporting vendor documents for "
-            "processing. The expected documents in this project are:\n\n"
-            "1. PAN Document\n"
-            "2. GST Certificate\n"
-            "3. Bank Proof\n\n"
-            "Upload readable PDF documents. Digital PDFs can be processed "
-            "using text extraction, while scanned PDFs may require OCR. "
-            "An unreadable, incomplete or incorrect document may require "
-            "manual review or resubmission."
+            "The expected documents are PAN Document, GST Certificate "
+            "and Bank Proof. Digital PDFs are processed through text "
+            "extraction, while scanned PDFs may require OCR. "
+            "Unreadable or incomplete documents may require review."
         )
 
     if "gstin" in q:
         return (
-            "A GSTIN contains 15 characters and follows a defined format. "
-            "VendorFlow AI checks its format and compares the PAN portion "
-            "embedded in the GSTIN with the separately submitted PAN.\n\n"
-            "A mismatch can indicate incorrect information and may require "
-            "the vendor to correct the submission. Format validation does "
-            "not establish that the GSTIN is active or registered with "
-            "the government."
+            "A GSTIN contains 15 characters. VendorFlow AI checks "
+            "its format and compares the PAN embedded in the GSTIN "
+            "with the separately entered PAN. This is format "
+            "validation, not live government verification."
         )
 
     if "pan" in q:
         return (
-            "A PAN contains 10 characters and follows the expected "
-            "alphanumeric format. VendorFlow AI checks the format and "
-            "compares it with the PAN portion embedded in the GSTIN.\n\n"
-            "A format check is not a live verification against the "
-            "Income Tax Department database."
+            "A PAN contains 10 characters and follows a defined "
+            "alphanumeric format. VendorFlow AI checks its format "
+            "and consistency with the PAN embedded in the GSTIN."
         )
 
-    if any(word in q for word in ["ifsc", "bank", "account holder"]):
+    if any(x in q for x in ["ifsc", "bank", "account holder"]):
         return (
-            "The IFSC is an 11-character bank branch identifier. "
-            "VendorFlow AI checks the submitted IFSC format and compares "
-            "the bank account-holder name with the registered company "
-            "name using fuzzy name matching.\n\n"
-            "A name mismatch can be flagged for additional review. "
-            "This does not confirm bank account ownership or that "
-            "the account is active."
+            "VendorFlow AI checks the IFSC format and compares "
+            "the registered company name with the bank "
+            "account-holder name using fuzzy matching. "
+            "A mismatch may require manual review."
         )
 
-    if any(word in q for word in ["duplicate", "already registered", "existing vendor"]):
+    if "duplicate" in q:
         return (
-            "VendorFlow AI checks submitted GSTIN and PAN values against "
-            "existing vendor records to identify possible duplicate "
-            "registrations.\n\n"
-            "If a matching identifier is found, the submission can be "
-            "flagged rather than treated as a completely new vendor. "
-            "The onboarding team should review the existing record "
-            "before proceeding."
+            "VendorFlow AI checks GSTIN and PAN against existing "
+            "vendor records. A matching identifier can indicate "
+            "a possible duplicate that should be reviewed."
         )
 
-    if any(word in q for word in ["verification", "government", "external"]):
+    if "verification" in q or "government" in q:
         return (
-            "The external verification component in this demonstration "
-            "uses simulated fictional registry data. It does not connect "
-            "to live government databases or official verification APIs.\n\n"
-            "The application demonstrates how an external verification "
-            "stage could fit into a real onboarding workflow."
-        )
-
-    if any(word in q for word in ["pending", "status", "application", "approved", "rejected"]):
-        return (
-            "Your application status is determined by the onboarding "
-            "workflow and its validation and risk assessment results.\n\n"
-            "Check the Vendor Portal using your Vendor ID to view the "
-            "available application information. If an issue is identified, "
-            "the onboarding team may need to review the submission or "
-            "request corrected information.\n\n"
-            "I cannot access or change an individual vendor's application "
-            "record through this general chat."
-        )
-
-    if any(word in q for word in ["mismatch", "name matching", "fuzzy"]):
-        return (
-            "VendorFlow AI uses fuzzy name matching to compare the "
-            "registered company name with the bank account-holder name.\n\n"
-            "This helps identify differences caused by spelling, "
-            "abbreviations or substantially different names. A low "
-            "similarity result can be flagged for manual review. "
-            "Fuzzy matching is an indicator, not proof of identity."
-        )
-
-    if any(word in q for word in ["workflow", "process", "how does it work"]):
-        return (
-            "The VendorFlow AI onboarding workflow broadly follows "
-            "these stages:\n\n"
-            "1. Collect vendor registration details.\n"
-            "2. Validate GSTIN, PAN and IFSC formats.\n"
-            "3. Compare company and bank account-holder names.\n"
-            "4. Extract information from uploaded documents.\n"
-            "5. Check for duplicate vendor records.\n"
-            "6. Perform simulated external verification.\n"
-            "7. Calculate rule-based risk findings.\n"
-            "8. Record the workflow outcome for tracking.\n\n"
-            "The workflow makes validation findings visible so that "
-            "the onboarding team can decide what needs attention."
+            "The external verification feature uses simulated "
+            "fictional registry data. It does not contact live "
+            "government databases."
         )
 
     return (
-        "I'm VendorFlow AI, your vendor onboarding assistant.\n\n"
-        "I can help explain:\n"
-        "- Vendor registration and required documents\n"
-        "- GSTIN and PAN validation\n"
-        "- IFSC and bank account checks\n"
-        "- Company and account-holder name mismatches\n"
-        "- Duplicate vendor detection\n"
-        "- Risk assessment and application status\n"
-        "- The vendor onboarding workflow\n\n"
-        "Try asking: 'Why might a vendor receive a high risk score?'"
+        "I can help explain vendor registration, documents, "
+        "GSTIN, PAN, IFSC, duplicate detection, risk assessment "
+        "and workflow tracking. Please try asking about one "
+        "of these topics."
     )
 
 
-def get_chatbot_response(question, chat_history=None):
-    """Use Ollama locally and instant knowledge responses in cloud mode."""
+def get_groq_response(question, chat_history=None):
+    """Generate a hosted LLM response using Groq."""
 
-    if not question or not question.strip():
-        return "Please enter a question."
+    from groq import Groq
 
-    question = question.strip()
+    api_key = get_secret("GROQ_API_KEY")
 
-    # Streamlit Cloud cannot access Ollama on your personal computer.
-    # Return an immediate knowledge-based response instead.
-    if cloud_mode_enabled():
-        return get_fallback_response(question)
+    if not api_key:
+        return (
+            "The Groq API key is not configured. "
+            "Please check Streamlit Cloud Secrets."
+        )
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    client = Groq(
+        api_key=api_key,
+        timeout=30.0,
+        max_retries=1
+    )
+
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT
+        }
+    ]
+
+    if chat_history:
+        for message in chat_history[-10:]:
+            if message.get("role") in ["user", "assistant"]:
+                messages.append({
+                    "role": message["role"],
+                    "content": message["content"]
+                })
+
+    messages.append({
+        "role": "user",
+        "content": question
+    })
+
+    completion = client.chat.completions.create(
+        model=GROQ_MODEL,
+        messages=messages,
+        temperature=0.4,
+        max_completion_tokens=700
+    )
+
+    answer = completion.choices[0].message.content
+
+    if answer and answer.strip():
+        return answer.strip()
+
+    return get_fallback_response(question)
+
+
+def get_ollama_response(question, chat_history=None):
+    """Generate a response using local Ollama."""
+
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT
+        }
+    ]
 
     if chat_history:
         for message in chat_history[-10:]:
@@ -212,30 +212,52 @@ def get_chatbot_response(question, chat_history=None):
     })
 
     payload = {
-        "model": MODEL_NAME,
+        "model": LOCAL_MODEL,
         "messages": messages,
         "stream": False
     }
 
+    request_data = json.dumps(payload).encode("utf-8")
+
+    request = urllib.request.Request(
+        OLLAMA_URL,
+        data=request_data,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    with urllib.request.urlopen(request, timeout=30) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    answer = result.get("message", {}).get("content", "")
+
+    if answer and answer.strip():
+        return answer.strip()
+
+    return get_fallback_response(question)
+
+
+def get_chatbot_response(question, chat_history=None):
+    """Choose hosted Groq or local Ollama based on deployment mode."""
+
+    if not question or not question.strip():
+        return "Please enter a question."
+
+    question = question.strip()
+
+    if cloud_mode_enabled():
+        try:
+            return get_groq_response(question, chat_history)
+
+        except Exception:
+            return (
+                "The hosted AI service is temporarily unavailable. "
+                "Here is some basic guidance instead:\n\n"
+                + get_fallback_response(question)
+            )
+
     try:
-        request_data = json.dumps(payload).encode("utf-8")
-
-        request = urllib.request.Request(
-            OLLAMA_URL,
-            data=request_data,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
-
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
-
-        answer = result.get("message", {}).get("content", "")
-
-        if answer.strip():
-            return answer.strip()
-
-        return get_fallback_response(question)
+        return get_ollama_response(question, chat_history)
 
     except (
         urllib.error.URLError,
@@ -247,6 +269,6 @@ def get_chatbot_response(question, chat_history=None):
     ):
         return (
             "The local AI model is temporarily unavailable. "
-            "Here is some vendor onboarding guidance instead:\n\n"
+            "Here is some basic guidance instead:\n\n"
             + get_fallback_response(question)
         )
