@@ -46,7 +46,7 @@ def get_fallback_response(question):
 
     q = question.lower().strip()
 
-    if any(word in q for word in ["hello", "hi", "hey"]):
+    if any(word in q for word in ["hello", "hi there", "hey", "hello there"]):
         return (
             "Hello! I'm VendorFlow AI. I can help you understand "
             "vendor registration, required documents, GSTIN, PAN, "
