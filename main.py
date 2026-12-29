@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import os
 
 from database import (
     init_db,
@@ -392,8 +393,12 @@ with st.sidebar:
 
     st.markdown("**System information**")
 
+if os.getenv("DATABASE_URL") or "DATABASE_URL" in st.secrets:
+    st.caption("Database: Supabase PostgreSQL")
+else:
     st.caption("Database: Local SQLite")
-    st.caption("AI Model: Llama 3.2 / Ollama")
+
+    st.caption("AI Model: Groq Cloud (GPT-OSS-20B)")
     st.caption("Verification: Demo integration")
 
     st.divider()
@@ -529,7 +534,7 @@ if page == "Overview":
         ("🔍", "Validation engine", "GSTIN, PAN, IFSC and name checks."),
         ("♻️", "Duplicate detection", "Identify possible duplicate registrations."),
         ("🧠", "Risk assessment", "Rule-based screening and recommendations."),
-        ("🤖", "Local AI assistant", "Llama 3.2 powered by Ollama.")
+        ("🤖", "AI-powered assistant", "Groq Cloud AI for intelligent vendor onboarding support.")
     ]
 
     feature_columns = st.columns(3)
@@ -1410,7 +1415,7 @@ elif page == "AI Assistant":
     st.success("Powered by Groq Cloud AI")
 
     st.caption(
-       "VendorFlow AI uses a hosted language model "
+       "VendorFlow AI uses a hosted language model. "
     "to answer vendor onboarding questions."
     )
 
