@@ -1,16 +1,7 @@
 
-import json
 import os
-import urllib.request
-import urllib.error
 
-
-OLLAMA_URL = "http://localhost:11434/api/chat"
-LOCAL_MODEL = "llama3.2:3b"
-
-# Current Groq-supported model
 GROQ_MODEL = "openai/gpt-oss-20b"
-
 
 SYSTEM_PROMPT = """
 You are VendorFlow AI, a helpful vendor onboarding assistant.
@@ -53,14 +44,8 @@ def get_secret(name, default=None):
         return default
 
 
-def cloud_mode_enabled():
-    return str(
-        get_secret("VENDORFLOW_CLOUD_MODE", "false")
-    ).lower() == "true"
-
-
 def get_fallback_response(question):
-    """Basic guidance if the LLM service is unavailable."""
+    """Basic guidance if the Groq service is unavailable."""
 
     q = question.lower().strip()
 
@@ -142,10 +127,7 @@ def get_groq_response(question, chat_history=None):
     api_key = get_secret("GROQ_API_KEY")
 
     if not api_key:
-        return (
-            "The Groq API key is not configured. "
-            "Please check Streamlit Cloud Secrets."
-        )
+        raise ValueError("Groq API key is not configured.")
 
     client = Groq(
         api_key=api_key,
@@ -188,87 +170,20 @@ def get_groq_response(question, chat_history=None):
     return get_fallback_response(question)
 
 
-def get_ollama_response(question, chat_history=None):
-    """Generate a response using local Ollama."""
-
-    messages = [
-        {
-            "role": "system",
-            "content": SYSTEM_PROMPT
-        }
-    ]
-
-    if chat_history:
-        for message in chat_history[-10:]:
-            if message.get("role") in ["user", "assistant"]:
-                messages.append({
-                    "role": message["role"],
-                    "content": message["content"]
-                })
-
-    messages.append({
-        "role": "user",
-        "content": question
-    })
-
-    payload = {
-        "model": LOCAL_MODEL,
-        "messages": messages,
-        "stream": False
-    }
-
-    request_data = json.dumps(payload).encode("utf-8")
-
-    request = urllib.request.Request(
-        OLLAMA_URL,
-        data=request_data,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-
-    with urllib.request.urlopen(request, timeout=30) as response:
-        result = json.loads(response.read().decode("utf-8"))
-
-    answer = result.get("message", {}).get("content", "")
-
-    if answer and answer.strip():
-        return answer.strip()
-
-    return get_fallback_response(question)
-
-
 def get_chatbot_response(question, chat_history=None):
-    """Choose hosted Groq or local Ollama based on deployment mode."""
+    """Generate responses exclusively through Groq."""
 
     if not question or not question.strip():
         return "Please enter a question."
 
     question = question.strip()
 
-    if cloud_mode_enabled():
-        try:
-            return get_groq_response(question, chat_history)
-
-        except Exception:
-            return (
-                "The hosted AI service is temporarily unavailable. "
-                "Here is some basic guidance instead:\n\n"
-                + get_fallback_response(question)
-            )
-
     try:
-        return get_ollama_response(question, chat_history)
+        return get_groq_response(question, chat_history)
 
-    except (
-        urllib.error.URLError,
-        TimeoutError,
-        OSError,
-        json.JSONDecodeError,
-        KeyError,
-        TypeError
-    ):
+    except Exception:
         return (
-            "The local AI model is temporarily unavailable. "
+            "The hosted AI service is temporarily unavailable. "
             "Here is some basic guidance instead:\n\n"
             + get_fallback_response(question)
         )
