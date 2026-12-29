@@ -1,0 +1,7 @@
+streamlit
+pandas
+rapidfuzz
+pymupdf
+pillow
+pytesseract
+psycopg[binary]
