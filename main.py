@@ -247,7 +247,48 @@ def show_vendor_submission(result):
 
     st.markdown("## Submission outcome")
 
-    if result["duplicate_found"]:
+    st.markdown(
+        """
+        <div style="text-align:center; padding:18px 12px 8px;">
+            <div style="font-size:64px; line-height:1.1; color:#16A34A;">✓</div>
+            <div style="font-size:24px; font-weight:700; color:#172033;">
+                Submission received
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    decision = result.get("decision_status", "FAILED")
+    decision_styles = {
+        "APPROVED": ("#15803D", "#DCFCE7"),
+        "PENDING": ("#B45309", "#FEF3C7"),
+        "FAILED": ("#B91C1C", "#FEE2E2")
+    }
+    decision_color, decision_background = decision_styles.get(
+        decision, decision_styles["FAILED"]
+    )
+
+    st.markdown(
+        f"""
+        <div style="text-align:center; padding:22px; margin:12px 0 20px;
+                    border-radius:14px; background:{decision_background};
+                    border:1px solid {decision_color};">
+            <div style="font-size:15px; font-weight:600; color:{decision_color};">
+                FINAL PRELIMINARY DECISION
+            </div>
+            <div style="font-size:38px; font-weight:800; letter-spacing:1px;
+                        color:{decision_color};">
+                {decision}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    if decision == "FAILED":
+        st.error("The onboarding workflow could not be completed. Please contact the support team.")
+    elif result.get("duplicate_found"):
 
         st.error(
             "Potential duplicate vendor detected. "
@@ -347,7 +388,7 @@ def show_vendor_submission(result):
 
     st.markdown("### Information validation")
 
-    for check in result["verification_checks"]:
+    for check in result.get("verification_checks", []):
 
         if check["passed"]:
 
@@ -363,7 +404,7 @@ def show_vendor_submission(result):
 
     st.markdown("### Document processing")
 
-    for name, document in result["document_results"].items():
+    for name, document in result.get("document_results", {}).items():
 
         if document.get("status") == "SUCCESS":
 
@@ -403,6 +444,32 @@ def show_vendor_submission(result):
         "Passing preliminary checks does not independently prove "
         "that submitted information or documents are genuine."
     )
+
+    st.markdown("### Need assistance?")
+    with st.container(border=True):
+        st.markdown("**VendorFlow support team**")
+        st.write("Phone: +91 8523020116")
+        st.write("Email: VendorFlowassist@gmail.com")
+
+
+def get_run_risk_score(run, vendors_by_id):
+
+    vendor_id = run.get("vendor_id")
+    if vendor_id in vendors_by_id:
+        score = vendors_by_id[vendor_id].get("risk_score")
+        if score is not None:
+            return score
+
+    for stage in run.get("stages", []):
+        if stage.get("stage_name") == "Risk Assessment":
+            details = str(stage.get("details", ""))
+            try:
+                score_text = details.split("Score:", 1)[1].split("/100", 1)[0]
+                return int(score_text.strip())
+            except (IndexError, ValueError):
+                return None
+
+    return None
 
 
 def make_run_dataframe(runs):
@@ -1199,6 +1266,17 @@ elif page == "Vendor Onboarding":
                     expanded=True
                 )
 
+                st.session_state.submission_result = {
+                    "run_id": run_id,
+                    "decision_status": "FAILED",
+                    "duplicate_found": False,
+                    "duplicate_records": [],
+                    "verification_checks": [],
+                    "document_results": {},
+                    "external_result": {},
+                    "vendor_id": None
+                }
+
                 st.error(
                     "Workflow execution failed. The error was recorded."
                 )
@@ -1206,6 +1284,21 @@ elif page == "Vendor Onboarding":
                 st.exception(error)
 
     if st.session_state.submission_result:
+
+        st.markdown('<div id="vendorflow-submission-result"></div>', unsafe_allow_html=True)
+        st.components.v1.html(
+            """
+            <script>
+                const target = window.parent.document.getElementById(
+                    "vendorflow-submission-result"
+                );
+                if (target) {
+                    target.scrollIntoView({behavior: "smooth", block: "start"});
+                }
+            </script>
+            """,
+            height=0
+        )
 
         st.divider()
 
@@ -1765,6 +1858,112 @@ elif page == "Admin Dashboard":
     else:
 
         st.info("Analytics will appear after workflow executions.")
+
+    st.divider()
+
+    st.subheader("Vendor decision queue")
+    st.caption(
+        "Review workflow submissions by decision, risk score, and submission time. "
+        "Duplicate submissions are included even when no new vendor record was created."
+    )
+
+    if runs:
+        vendors_by_id = {
+            vendor.get("vendor_id"): vendor
+            for vendor in vendors
+            if vendor.get("vendor_id") is not None
+        }
+
+        decision_values = sorted({
+            run.get("decision_status", "UNKNOWN")
+            for run in runs
+        })
+        queue_filter_col, queue_sort_col = st.columns(2)
+
+        with queue_filter_col:
+            queue_decision = st.selectbox(
+                "Filter by decision",
+                ["PENDING", "All"] + [
+                    value for value in decision_values
+                    if value not in ("PENDING", "All")
+                ],
+                key="admin_queue_decision_filter"
+            )
+
+        with queue_sort_col:
+            queue_sort = st.selectbox(
+                "Sort submissions by",
+                [
+                    "Risk score: highest first",
+                    "Risk score: lowest first",
+                    "Submission time: newest first",
+                    "Submission time: oldest first"
+                ],
+                key="admin_queue_sort"
+            )
+
+        queue_runs = [
+            run for run in runs
+            if queue_decision == "All"
+            or run.get("decision_status") == queue_decision
+        ]
+
+        for run in queue_runs:
+            run["_queue_risk_score"] = get_run_risk_score(run, vendors_by_id)
+
+        if queue_sort == "Risk score: highest first":
+            queue_runs.sort(
+                key=lambda item: (
+                    item.get("_queue_risk_score") is not None,
+                    item.get("_queue_risk_score") if item.get("_queue_risk_score") is not None else -1
+                ),
+                reverse=True
+            )
+        elif queue_sort == "Risk score: lowest first":
+            queue_runs.sort(
+                key=lambda item: (
+                    item.get("_queue_risk_score") is not None,
+                    -(item.get("_queue_risk_score") if item.get("_queue_risk_score") is not None else 0)
+                ),
+                reverse=True
+            )
+        elif queue_sort == "Submission time: oldest first":
+            queue_runs.sort(key=lambda item: item.get("started_at") or "")
+        else:
+            queue_runs.sort(
+                key=lambda item: item.get("started_at") or "",
+                reverse=True
+            )
+
+        if queue_runs:
+            queue_rows = []
+            for run in queue_runs:
+                linked_vendor = vendors_by_id.get(run.get("vendor_id"), {})
+                score = run.get("_queue_risk_score")
+                queue_rows.append({
+                    "Workflow ID": str(run.get("run_id", ""))[:8],
+                    "Vendor ID": (
+                        f"VF-{int(run['vendor_id']):05d}"
+                        if run.get("vendor_id") is not None
+                        else "Not assigned (review)"
+                    ),
+                    "Company": run.get("company") or "Unknown",
+                    "Decision": run.get("decision_status") or "UNKNOWN",
+                    "Risk Score": f"{score}/100" if score is not None else "N/A",
+                    "Risk Category": linked_vendor.get("risk_category", "See workflow stages"),
+                    "Submitted": run.get("started_at") or "N/A",
+                    "Decision Reason": run.get("decision_reason") or ""
+                })
+
+            st.dataframe(
+                pd.DataFrame(queue_rows),
+                width="stretch",
+                hide_index=True
+            )
+        else:
+            st.info("No workflow submissions match this decision filter.")
+    else:
+        st.info("No workflow submissions are available for the decision queue.")
 
     st.divider()
 
