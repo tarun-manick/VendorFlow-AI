@@ -242,15 +242,87 @@ def show_workflow_timeline(stages):
             )
 
 
+
 def show_vendor_submission(result):
 
     st.markdown("## Submission outcome")
 
     if result["duplicate_found"]:
 
-        st.warning(
-            "A possible existing registration was found. "
+        st.error(
+            "Potential duplicate vendor detected. "
             "Your submission requires manual review."
+        )
+
+        duplicate_records = result.get("duplicate_records", [])
+
+        if duplicate_records:
+
+            st.markdown("### Existing vendor matches")
+
+            submitted_gstin = "".join(
+                str(result.get("submitted_gstin", "")).upper().split()
+            )
+
+            submitted_pan = "".join(
+                str(result.get("submitted_pan", "")).upper().split()
+            )
+
+            for duplicate in duplicate_records:
+
+                existing_gstin = "".join(
+                    str(duplicate.get("gstin", "")).upper().split()
+                )
+
+                existing_pan = "".join(
+                    str(duplicate.get("pan", "")).upper().split()
+                )
+
+                matching_fields = []
+
+                if submitted_gstin and submitted_gstin == existing_gstin:
+                    matching_fields.append("GSTIN")
+
+                if submitted_pan and submitted_pan == existing_pan:
+                    matching_fields.append("PAN")
+
+                with st.container(border=True):
+
+                    st.write(
+                        f"**Existing company:** "
+                        f"{duplicate.get('company', 'Unknown')}"
+                    )
+
+                    st.write(
+                        f"**Vendor ID:** "
+                        f"VF-{int(duplicate['vendor_id']):05d}"
+                    )
+
+                    st.write(
+                        f"**Matched using:** "
+                        f"{', '.join(matching_fields) if matching_fields else 'Identifier match'}"
+                    )
+
+                    st.write(
+                        f"**Existing status:** "
+                        f"{duplicate.get('status', 'N/A')}"
+                    )
+
+                    st.write(
+                        f"**Submitted on:** "
+                        f"{duplicate.get('submitted_at', 'N/A')}"
+                    )
+
+        else:
+
+            st.warning(
+                "A duplicate was detected, but the matching vendor details "
+                "are unavailable."
+            )
+
+        st.info(
+            "Please review the existing vendor record before proceeding "
+            "with this submission."
         )
 
     elif result["decision_status"] == "APPROVED":
@@ -917,13 +989,56 @@ elif page == "Vendor Onboarding":
 
                     duplicate_found = bool(duplicate_records)
 
+                    if duplicate_found:
+
+                        duplicate_details = []
+
+                        for duplicate in duplicate_records:
+
+                            existing_gstin = "".join(
+                                str(duplicate.get("gstin", "")).upper().split()
+                            )
+
+                            existing_pan = "".join(
+                                str(duplicate.get("pan", "")).upper().split()
+                            )
+
+                            matching_fields = []
+
+                            if (
+                                vendor_data["GSTIN"].upper().strip()
+                                == existing_gstin
+                            ):
+                                matching_fields.append("GSTIN")
+
+                            if (
+                                vendor_data["PAN"].upper().strip()
+                                == existing_pan
+                            ):
+                                matching_fields.append("PAN")
+
+                            duplicate_details.append(
+                                f"VF-{int(duplicate['vendor_id']):05d} - "
+                                f"{duplicate.get('company', 'Unknown')} "
+                                f"(Matched: {', '.join(matching_fields)})"
+                            )
+
+                        duplicate_stage_details = (
+                            "Possible duplicate vendor(s) found: "
+                            + "; ".join(duplicate_details)
+                        )
+
+                    else:
+
+                        duplicate_stage_details = (
+                            "No matching GSTIN or PAN found."
+                        )
+
                     record_stage(
                         run_id,
                         "Duplicate Detection",
                         "WARNING" if duplicate_found else "SUCCESS",
-                        "Possible duplicate detected."
-                        if duplicate_found
-                        else "No matching GSTIN or PAN found."
+                        duplicate_stage_details
                     )
 
                     st.write(
@@ -1052,6 +1167,9 @@ elif page == "Vendor Onboarding":
                     "verification_checks": verification_result["checks"],
                     "document_results": document_results,
                     "duplicate_found": duplicate_found,
+                    "duplicate_records": duplicate_records,
+                    "submitted_gstin": vendor_data["GSTIN"],
+                    "submitted_pan": vendor_data["PAN"],
                     "vendor_id": vendor_id,
                     "external_result": external_result
                 }
@@ -1060,7 +1178,8 @@ elif page == "Vendor Onboarding":
 
                     st.session_state.duplicate_review = {
                         "company": company.strip(),
-                        "risk_assessment": risk_assessment
+                        "risk_assessment": risk_assessment,
+                        "duplicate_records": duplicate_records
                     }
 
                 st.success(
